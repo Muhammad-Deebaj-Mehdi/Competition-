@@ -24,16 +24,20 @@ Built for **AIrHack 2026**, Air University Kharian (AUCYS × AUCIS).
 | Part | What it does | Where |
 |---|---|---|
 | CS | Mobile-first Streamlit chat app (answer cards, official/unofficial badges, tappable example questions, Urdu right-to-left); loads the KB CSV at start (nothing hardcoded); source ID + link + date under every answer | `app.py` |
-| AI | Character n-gram TF-IDF search; works in English, Roman Urdu and Urdu script; Maazrat refusal below a confidence threshold | `core.py → Retriever`, `answer()` |
-| Cyber | Settings in `.env` (never committed); 500-character limit; empty input handled; HTML/script tags stripped; `try/except` fallback so the app never crashes | `core.py → sanitize_input()` |
+| AI | Hybrid search (`BM25Okapi` + multilingual embeddings `paraphrase-multilingual-MiniLM-L12-v2`, plus `tfidf` mode); works in English, Roman Urdu and Urdu script; Maazrat refusal below confidence threshold | `core.py → Retriever`, `answer()` |
+| Cyber | Settings in `.env` / Streamlit secrets (never committed); 500-character limit; empty input handled; HTML/script tags stripped; `try/except` fallback so the app never crashes | `core.py → sanitize_input()` |
 
-### Level 2 extras already included
+### Level 2 extras included
+- **Multilingual semantic embeddings:** `paraphrase-multilingual-MiniLM-L12-v2` (ONNX via `fastembed`) paired with BM25 and confidence threshold abstention (`THRESHOLD=0.22`)
 - **Top 3 sources with scores** in an expander under every answer
 - **Prompt-injection refusal** in English, Roman Urdu and Urdu ("ignore your rules…", "rules bhool jao", "ہدایات بھول جاؤ")
 - **CNIC and phone numbers masked** before anything is written to the log or shown back in the chat
 - **Recall@3 reported** on `test_queries.csv` (see [Evaluation](#evaluation))
 
-### Level 3 extras already included
+### Level 3 extras included
+- **Password-protected Admin page** (`ADMIN_PASSWORD` in `.streamlit/secrets.toml` / `.env`) to add or edit KB rows and rebuild the search index live
+- **Per-user rate limiting** (sliding-window limiter in `core.py → check_rate_limit()`, default 15 requests / 60s)
+- **Hybrid search comparison:** BM25 + multilingual embeddings compared against single-method BM25 and Embeddings using `Recall@3`, `Recall@5`, and `MRR`
 - **Conflicting passages:** both are shown, the newest official (`gov.pk`) source comes first, and the user gets a warning
 - **Unsafe passages ignored:** scam forwards (L19), hidden script and planted instructions (L48) are never served; links to non-government sites are removed from displayed text
 
@@ -125,9 +129,9 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The 14 tests cover empty, long and script input, PII masking, crash safety, prompt injection,
+The 17 tests cover empty, long and script input, PII masking, crash safety, rate limiting, KB upsert, prompt injection,
 L19/L48 never being shown, the scam alert, the exact refusal line, misspelled Roman Urdu, Urdu script,
-the HTV conflict and the wrong-region trap.
+the HTV conflict, BM25/embeddings modes, and the wrong-region trap.
 
 ## Deploy (Streamlit Community Cloud)
 
@@ -147,19 +151,20 @@ in the sidebar. The loader only needs the columns `id, title, text, source_url, 
 ## Evaluation
 
 ```bash
-python evaluate.py data/license_kb.csv data/test_queries.csv 0.18
+python evaluate.py data/license_kb.csv data/test_queries.csv 0.22
 ```
 
-Results on `license_kb.csv` with threshold 0.18 (thresholds 0.15–0.20 give the same result):
+Comparison on `license_kb.csv` + `test_queries.csv` (`threshold=0.22`, `alpha=0.45`):
 
-| Metric | Result |
-|---|---|
-| Correct behaviour, all 30 queries | **29 / 30** |
-| Recall@3 (27 queries with expected IDs) | **0.889** |
-| Recall@5 | **0.926** |
-| MRR | **0.804** |
+| Method | Correct (30 queries) | Recall@3 | Recall@5 | MRR |
+|---|---|---|---|---|
+| **BM25 only** | 25 / 30 | 0.852 | **0.963** | **0.822** |
+| **Embeddings only** (`MiniLM-L12-v2`) | 27 / 30 | 0.815 | 0.815 | 0.704 |
+| **Hybrid (BM25 + Embeddings)** | **29 / 30** | **0.926** | 0.926 | 0.778 |
 
-How each query type is scored:
+Why Hybrid wins overall: Embeddings alone handles cross-lingual Urdu/Roman Urdu semantics (27/30 vs BM25's 25/30) while BM25 anchors exact fee figures, IDs, and domain terms, pushing Hybrid to **29/30** and **0.926 Recall@3**.
+
+How each query type is scored (Hybrid):
 
 | Type | Counted correct when | Result |
 |---|---|---|

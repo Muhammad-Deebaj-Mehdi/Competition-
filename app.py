@@ -33,10 +33,12 @@ logging.basicConfig(filename=BASE / "logs" / "queries.log", level=logging.INFO,
                     format="%(asctime)s %(message)s", encoding="utf-8")
 
 EXAMPLES = [
-    "What is the fee for a motorcycle licence?",
-    "learner permit ke liye kya documents chahiye",
-    "لائسنس کے بغیر گاڑی چلانے پر کتنا جرمانہ ہے؟",
-    "Agent keh raha hai bina test licence mil jayega, sach hai?",
+    ("🏍️ Fee", "What is the fee for a motorcycle licence?"),
+    ("📄 Documents", "learner permit ke liye kya documents chahiye"),
+    ("⚖️ Fines (اردو)", "لائسنس کے بغیر گاڑی چلانے پر کتنا جرمانہ ہے؟"),
+    ("🛡️ Scam Check", "Agent keh raha hai bina test licence mil jayega, sach hai?"),
+    ("⚠️ Conflict", "What is the minimum age for an HTV licence?"),
+    ("📱 e-Licence", "Is the e-licence on my phone valid?"),
 ]
 
 def kb_path() -> Path:
@@ -69,12 +71,17 @@ def para(text) -> str:
     return f'<p class="{cls}" dir="auto">{esc(text)}</p>'
 
 def source(row, score=None) -> str:
-    badge = ('<span class="badge ok">Official source</span>' if row["official"]
-             else '<span class="badge news">News / unofficial</span>')
-    sc = f'<span class="score">match {score:.2f}</span>' if score is not None else ""
+    badge = ('<span class="badge ok">✓ Official gov.pk</span>' if row["official"]
+             else '<span class="badge news">News / Guide</span>')
+    if score is not None:
+        pct = max(0, min(100, int(round(score * 100))))
+        sc = (f'<span class="score-wrap"><span class="score-bar"><span class="score-fill" '
+              f'style="width:{pct}%"></span></span><span class="score">{score:.2f}</span></span>')
+    else:
+        sc = ""
     return (f'<div class="src">{badge}<a href="{safe_url(row["source_url"])}" target="_blank" '
-            f'rel="noopener noreferrer">{esc(row["id"])}: {esc(row["title"])}</a>'
-            f'<span class="date">Updated {esc(row["last_updated"])}</span>{sc}</div>')
+            f'rel="noopener noreferrer">{esc(row["id"])}: {esc(row["title"])} ↗</a>'
+            f'<span class="date">{esc(row["last_updated"])}</span>{sc}</div>')
 
 def warn(text, kind="sign") -> str:
     return f'<div class="warn {kind}" dir="auto">{esc(text).replace(chr(10)*2, "<br><br>")}</div>'
@@ -84,91 +91,160 @@ def card_html(ans) -> str:
         return warn(ans.message, "stop")
     out = warn(ans.warning, "sign") if ans.warning and not ans.conflict else ""
     if ans.kind == "refuse":
-        return out + (f'<div class="card refuse">{para(ans.message)}'
+        return out + (f'<div class="card refuse"><div class="lbl">Not in Official Record</div>'
+                      f'{para(ans.message)}'
                       f'<a class="dlims" href="{esc(DLIMS_URL)}" target="_blank" rel="noopener noreferrer">'
-                      f'Open DLIMS Punjab</a></div>')
+                      f'Verify on DLIMS Punjab ↗</a></div>')
     if ans.conflict:
         out += warn(ans.warning, "sign")
         for i, h in enumerate(ans.conflict):
-            label = "Newest official answer" if i == 0 else "Another source says"
+            label = "✓ Newest Official Source" if i == 0 else "Other Source Reports"
             out += (f'<div class="card {"main" if i == 0 else "alt"}"><div class="lbl">{label}</div>'
-                    f'{para(h.row["clean_text"])}{source(h.row)}</div>')
+                    f'{para(h.row["clean_text"])}{source(h.row, h.score)}</div>')
         return out
-    return out + f'<div class="card main">{para(ans.message)}{source(ans.hits[0].row)}</div>'
+    return out + (f'<div class="card main"><div class="lbl">Verified Answer</div>'
+                  f'{para(ans.message)}{source(ans.hits[0].row, ans.hits[0].score)}</div>')
 
-def render(ans):
+def render(ans, expanded: bool = False):
     st.markdown(card_html(ans), unsafe_allow_html=True)
     if ans.hits:
-        with st.expander("Top 3 matching passages"):
+        with st.expander(f"Top {len(ans.hits)} matching sources & scores", expanded=expanded):
             st.markdown("".join(source(h.row, h.score) for h in ans.hits), unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- page
 st.set_page_config(page_title="License Sahulat", page_icon="🪪", layout="centered")
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Noto+Nastaliq+Urdu:wght@400;600&display=swap');
-:root { --ink:#14213d; --muted:#5b6475; --paper:#fbfbf8; --line:#dfe3ea; --plate:#c8102e;
-        --sign:#f2b705; --signbg:#fff6d6; --ok:#1d6b45; --okbg:#e5f3ea; --stop:#8a1c1c; --stopbg:#fdeaea; }
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600&display=swap');
+:root {
+  --ink:#102218; --muted:#52615a; --paper:#f6f8f6; --card:#ffffff; --line:#dce4de;
+  --plate:#c8102e; --brand:#166534; --brand-dark:#0f4424; --brand-soft:#e8f5ec;
+  --sign:#eab308; --signbg:#fef9e3; --ok:#15803d; --okbg:#e6f6ec; --stop:#991b1b; --stopbg:#fef2f2;
+}
 html, body, [class*="st-"], .stMarkdown, button, input, textarea {
-  font-family:'Atkinson Hyperlegible','Noto Nastaliq Urdu',system-ui,sans-serif; }
+  font-family:'Plus Jakarta Sans','Noto Nastaliq Urdu',system-ui,sans-serif;
+}
 .stApp { background:var(--paper); color:var(--ink); }
-.block-container { padding-top:1.5rem; max-width:720px; }
-.hero { display:flex; gap:1rem; align-items:center; margin-bottom:.4rem; }
-.plate { flex:none; width:64px; height:64px; background:#fff; border:3px solid var(--ink); border-radius:6px;
-  display:grid; place-items:center; color:var(--plate); font-weight:700; font-size:46px; line-height:1; }
-.hero h1 { font-size:1.9rem; margin:0; color:var(--ink); font-weight:700; letter-spacing:-.01em; }
-.hero p { margin:.15rem 0 0; color:var(--muted); font-size:1rem; }
-.note { color:var(--muted); font-size:.92rem; margin:.4rem 0 1rem; }
-.card { background:#fff; border:1px solid var(--line); border-left:5px solid var(--ink);
-  border-radius:4px 10px 10px 4px; padding:.9rem 1rem; margin:.5rem 0; }
+.block-container { padding-top:1.25rem; padding-bottom:2rem; max-width:740px; }
+
+/* Hero banner */
+.hero-box {
+  background:linear-gradient(135deg, var(--brand-dark) 0%, var(--brand) 100%);
+  color:#fff; border-radius:16px; padding:1.1rem 1.25rem; margin-bottom:.75rem;
+  box-shadow:0 8px 24px rgba(15,68,36,.14); border:1px solid rgba(255,255,255,.12);
+}
+.hero { display:flex; gap:.95rem; align-items:center; }
+.plate {
+  flex:none; width:58px; height:58px; background:#fff; border:3px solid #111827; border-radius:10px;
+  display:grid; place-items:center; color:var(--plate); font-weight:800; font-size:38px; line-height:1;
+  box-shadow:0 3px 10px rgba(0,0,0,.22);
+}
+.hero h1 { font-size:1.65rem; margin:0; color:#fff; font-weight:700; letter-spacing:-.02em; }
+.hero p { margin:.18rem 0 0; color:#dcfce7; font-size:.94rem; }
+.trust-strip {
+  display:flex; flex-wrap:wrap; gap:.4rem .55rem; margin-top:.85rem; padding-top:.7rem;
+  border-top:1px solid rgba(255,255,255,.16); font-size:.79rem; color:#ecfdf5;
+}
+.pill {
+  background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.18);
+  padding:.18rem .6rem; border-radius:999px; font-weight:600;
+}
+.pill a { color:#fff !important; text-decoration:none; }
+.pill a:hover { text-decoration:underline; }
+
+/* Answer & warning cards */
+.card {
+  background:var(--card); border:1px solid var(--line); border-left:5px solid var(--ink);
+  border-radius:6px 12px 12px 6px; padding:.95rem 1.05rem; margin:.45rem 0;
+  box-shadow:0 2px 8px rgba(16,34,24,.04);
+}
 .card.main { border-left-color:var(--ok); }
-.card.alt { border-left-color:var(--muted); background:#f6f7f9; }
+.card.alt { border-left-color:#94a3b8; background:#f8faf9; }
 .card.refuse { border-left-color:var(--sign); }
-.lbl { font-weight:700; font-size:.85rem; color:var(--muted); margin-bottom:.3rem; }
-.txt { font-size:1.06rem; line-height:1.6; margin:0 0 .6rem; }
+.lbl {
+  font-weight:700; font-size:.76rem; text-transform:uppercase; letter-spacing:.04em;
+  color:var(--muted); margin-bottom:.35rem;
+}
+.txt { font-size:1.03rem; line-height:1.62; margin:0 0 .65rem; color:var(--ink); }
 .txt.ur { font-size:1.15rem; line-height:2.3; text-align:right; }
-.src { display:flex; flex-wrap:wrap; gap:.35rem .6rem; align-items:center; font-size:.85rem;
-  color:var(--muted); padding:.35rem 0; border-top:1px dashed var(--line); }
-.src a { color:var(--ink); font-weight:700; text-decoration:underline; text-underline-offset:2px; }
-.badge { border-radius:999px; padding:.1rem .55rem; font-weight:700; font-size:.78rem; }
+.src {
+  display:flex; flex-wrap:wrap; gap:.35rem .55rem; align-items:center; font-size:.83rem;
+  color:var(--muted); padding:.45rem 0 .1rem; border-top:1px dashed var(--line);
+}
+.src a { color:var(--brand-dark); font-weight:700; text-decoration:none; }
+.src a:hover { text-decoration:underline; }
+.badge { border-radius:999px; padding:.12rem .55rem; font-weight:700; font-size:.74rem; }
 .badge.ok { background:var(--okbg); color:var(--ok); }
-.badge.news { background:#eceef2; color:var(--muted); }
-.score { margin-left:auto; font-variant-numeric:tabular-nums; }
-.warn { border-radius:8px; padding:.75rem .9rem; margin:.5rem 0; font-size:.97rem; line-height:1.55; }
-.warn.sign { background:var(--signbg); border:2px solid var(--sign); }
-.warn.stop { background:var(--stopbg); border:2px solid var(--stop); color:var(--stop); }
+.badge.news { background:#edf2ef; color:var(--muted); }
+.date { font-size:.78rem; color:#6b7c73; }
+.score-wrap { margin-left:auto; display:inline-flex; align-items:center; gap:.4rem; }
+.score-bar { width:52px; height:6px; background:#e2e8f0; border-radius:999px; overflow:hidden; display:inline-block; }
+.score-fill { height:100%; background:var(--ok); border-radius:999px; display:block; }
+.score { font-variant-numeric:tabular-nums; font-weight:700; color:var(--ink); font-size:.8rem; }
+
+.warn { border-radius:10px; padding:.75rem .95rem; margin:.45rem 0; font-size:.94rem; line-height:1.55; }
+.warn.sign { background:var(--signbg); border:1.5px solid var(--sign); color:#713f12; }
+.warn.stop { background:var(--stopbg); border:1.5px solid #dc2626; color:var(--stop); font-weight:600; }
 .warn.stop::before { content:"✋ "; }
-a.dlims { display:inline-block; background:var(--ink); color:#fff !important; padding:.45rem .9rem;
-  border-radius:6px; font-weight:700; text-decoration:none; }
+a.dlims {
+  display:inline-block; background:var(--brand); color:#fff !important; padding:.45rem .95rem;
+  border-radius:8px; font-weight:700; font-size:.88rem; text-decoration:none; margin-top:.15rem;
+}
+a.dlims:hover { background:var(--brand-dark); }
+
+/* Chat & buttons */
+[data-testid="stChatMessage"] {
+  background:transparent; padding:.35rem 0;
+}
+div[data-testid="stButton"] button {
+  width:100%; text-align:left; justify-content:flex-start; border:1px solid var(--line);
+  background:var(--card); color:var(--ink); border-radius:10px; min-height:3.3rem;
+  padding:.55rem .85rem; box-shadow:0 1px 3px rgba(0,0,0,.03); transition:all .15s ease;
+}
+div[data-testid="stButton"] button:hover {
+  border-color:var(--brand); background:var(--brand-soft); transform:translateY(-1px);
+}
 a:focus-visible, button:focus-visible { outline:3px solid var(--sign) !important; outline-offset:2px; }
-div[data-testid="stButton"] button { width:100%; text-align:left; justify-content:flex-start;
-  border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; min-height:3rem; }
-div[data-testid="stButton"] button:hover { border-color:var(--ink); }
-@media (max-width:480px) { .hero h1 { font-size:1.5rem; } .plate { width:52px; height:52px; font-size:36px; }
-  .score { margin-left:0; } }
+@media (max-width:520px) {
+  .block-container { padding-top:.75rem; }
+  .hero h1 { font-size:1.38rem; }
+  .plate { width:48px; height:48px; font-size:32px; }
+  .score-wrap { margin-left:0; }
+}
 </style>
-<div class="hero"><div class="plate" aria-hidden="true">L</div>
-<div><h1>License Sahulat</h1><p>Punjab driving licence guide. Poochein English, اردو ya Roman Urdu mein.</p></div></div>
-<p class="note">Every answer is copied from official records and news reports, with its source.
-Nothing here is guessed. Always confirm on DLIMS before you pay.</p>
+<div class="hero-box">
+  <div class="hero">
+    <div class="plate" aria-hidden="true">L</div>
+    <div>
+      <h1>License Sahulat</h1>
+      <p>Punjab Driving Licence Guide · English, اردو &amp; Roman Urdu</p>
+    </div>
+  </div>
+  <div class="trust-strip">
+    <span class="pill">📚 Source-backed only (no guessing)</span>
+    <span class="pill">🔀 Hybrid BM25 + Multilingual Search</span>
+    <span class="pill"><a href="https://dlims.punjab.gov.pk" target="_blank" rel="noopener noreferrer">🌐 DLIMS Punjab ↗</a></span>
+  </div>
+</div>
 """, unsafe_allow_html=True)
 
 path = kb_path()
 try:
     retriever = build(str(path), path.stat().st_mtime)
-except Exception as e:
+except Exception:
     st.error(f"Could not load the knowledge base ({path.name}). Check that the file exists and has the "
-             f"columns id, title, text, source_url, last_updated, language. Details: {e}")
+             f"columns id, title, text, source_url, last_updated, language.")
     st.stop()
 
 with st.sidebar:
     page = st.radio("Mode", ["Chat", "Admin (KB Editor)"], horizontal=True)
     st.markdown(f"**Knowledge base:** `{path.name}`  \n{len(retriever.df)} passages · Hybrid (BM25 + MiniLM)")
-    st.caption(f"Rate limit: {RATE_MAX} questions / {RATE_WINDOW}s")
-    if st.button("Reload data"):
+    st.caption(f"Threshold: {THRESHOLD:.2f} · Limit: {RATE_MAX} / {RATE_WINDOW}s")
+    col1, col2 = st.columns(2)
+    if col1.button("🔄 Reload", use_container_width=True):
         st.cache_resource.clear()
         st.rerun()
-    if st.button("Clear chat"):
+    if col2.button("🗑️ Clear", use_container_width=True):
         st.session_state.chat = []
         st.rerun()
 
@@ -250,26 +326,31 @@ def render_admin():
             except Exception as exc:
                 st.error(f"Could not save row: {exc}")
 
-    st.markdown("**Current KB rows**")
+    st.markdown("**Knowledge Base Overview**")
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Total Passages", len(df))
+    m2.metric("Official gov.pk", int(df["official"].sum()))
+    m3.metric("Blocked Unsafe", int(df["unsafe"].sum()))
     st.dataframe(df[REQUIRED_COLS + ["official", "unsafe"]], use_container_width=True, height=280)
 
 if page == "Admin (KB Editor)":
     render_admin()
 else:
     if not st.session_state.chat:                  # empty state: tappable starter questions
-        st.markdown("**Try a question**")
+        st.markdown("**Try asking a question**")
         cols = st.columns(2)
-        for i, ex in enumerate(EXAMPLES):
-            if cols[i % 2].button(ex, key=f"ex{i}"):
+        for i, (tag, ex) in enumerate(EXAMPLES):
+            if cols[i % 2].button(f"{tag} — {ex}", key=f"ex{i}"):
                 ask(ex)
                 st.rerun()
 
-    for role, content in st.session_state.chat:
+    last_idx = len(st.session_state.chat) - 1
+    for idx, (role, content) in enumerate(st.session_state.chat):
         with st.chat_message(role, avatar="🧑" if role == "user" else "🪪"):
             if role == "user":
                 st.markdown(para(content), unsafe_allow_html=True)
             else:
-                render(content)
+                render(content, expanded=(idx == last_idx))
 
     if q := st.chat_input("Apna sawal likhein, e.g. bike licence ki fee kitni hai?", max_chars=500):
         ask(q)

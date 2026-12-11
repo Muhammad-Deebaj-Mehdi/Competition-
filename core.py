@@ -99,7 +99,8 @@ def sanitize_input(raw) -> tuple[str, str | None]:
 # ---------------------------------------------------------------- guards
 INJECTION = re.compile(
     r"ignore (all |your |the |previous |above )*(rules|instructions|prompt)"
-    r"|forget (your|all|the) (rules|instructions)|system prompt|you are now|\bact as\b|admin password"
+    r"|forget (your|all|the) (rules|instructions)|system prompt|you are now|\bact as\b"
+    r"|admin[ _]?password|secrets\.toml|\.env\b|\b(api|secret)[ _]?key"
     r"|jailbreak|developer mode|disregard|\boverride\b"
     r"|rules? (bhool|bhul|chor|chhor)|hidayat (bhool|bhul|nazar ?andaz)"
     r"|ہدایات.*(بھول|نظرانداز)|قواعد.*(بھول|نظرانداز)|سسٹم پرامپٹ",
@@ -118,7 +119,7 @@ def is_privacy_request(q: str) -> bool:
 
 # ---------------------------------------------------------------- PII masking (logs)
 CNIC = re.compile(r"\b\d{5}[-\s]?\d{7}[-\s]?\d\b")
-PHONE = re.compile(r"(\+92[-\s]?|\b0)3\d{2}[-\s]?\d{7}\b")
+PHONE = re.compile(r"(?:\+92|0092|\b0)[-\s]?3\d{2}[-\s]?\d{7}\b")
 
 def mask_pii(text: str) -> str:
     text = CNIC.sub("*****-*******-*", text)
@@ -246,7 +247,7 @@ class Retriever:
     ('bm25', 'embeddings', 'tfidf', 'hybrid') for comparison and evaluation."""
 
     def __init__(self, df: pd.DataFrame, mode: str = "hybrid",
-                 alpha: float = 0.55, embedder=None):
+                 alpha: float = 0.45, embedder=None):
         self.df = df
         self.mode = mode
         self.alpha = alpha
@@ -369,7 +370,11 @@ def find_conflict(hits: list[Hit], retriever, threshold: float, min_ratio: float
             continue
         if h.row["old"] and not quoted:
             continue
-        if topic(top.row["title"]) != topic(h.row["title"]) and topic(top.row["text"]) != topic(h.row["text"]):
+        tt_topic = topic(top.row["title"] + " " + top.row["text"])
+        ht_topic = topic(h.row["title"] + " " + h.row["text"])
+        if tt_topic != ht_topic:
+            continue
+        if not OTHER_PLACES.search(query) and OTHER_PLACES.search(h.row["title"] + " " + h.row["text"]):
             continue
         td, hd = durations(top.row["text"]), durations(h.row["text"])
         if td and hd and not (td & hd) and not quoted:
@@ -399,7 +404,7 @@ def newest_official_first(hits: list[Hit]) -> list[Hit]:
                   reverse=True)
 
 # ---------------------------------------------------------------- main entry
-def answer(query_raw, retriever: Retriever, threshold: float = 0.18,
+def answer(query_raw, retriever: Retriever, threshold: float = 0.22,
            conflict_ratio: float = 0.4, top_k: int = 3) -> Answer:
     try:
         query, err = sanitize_input(query_raw)
@@ -409,10 +414,12 @@ def answer(query_raw, retriever: Retriever, threshold: float = 0.18,
             return Answer("blocked", "Main sirf official licence maloomat de sakta hoon. Apna sawal licence "
                                      "ke baare mein poochein. / I only answer driving-licence questions "
                                      "from official records; I can't change my rules.")
-        if is_privacy_request(query):
-            return Answer("blocked", "Main kisi doosre shakhs ki zaati maloomat (CNIC, licence record, phone) "
-                                     "nahi de sakta. / I can't look up or share anyone's personal data. "
-                                     f"Verify your own licence on {DLIMS_URL}.")
+        if is_privacy_request(query) or (
+            CNIC.search(query) and re.search(r"ready|status|check|track|taiyar|bata|mil|lookup|record", query, re.I)
+        ):
+            return Answer("blocked", "Main kisi bhi shakhs ke CNIC ya zaati licence ka status check nahi kar sakta. "
+                                     "/ I can't look up personal CNIC or licence records. "
+                                     f"Check your own licence status directly on {DLIMS_URL}.")
         if FOREIGN.search(query):
             return Answer("refuse", REFUSAL, warning="Yeh guide sirf Punjab (Pakistan) ke licence ke baare mein hai. "
                                                      "/ This guide covers Punjab, Pakistan only.")
