@@ -121,10 +121,10 @@ st.markdown("""
   --plate:#c8102e; --brand:#166534; --brand-dark:#0f4424; --brand-soft:#e8f5ec;
   --sign:#eab308; --signbg:#fef9e3; --ok:#15803d; --okbg:#e6f6ec; --stop:#991b1b; --stopbg:#fef2f2;
 }
-html, body, [class*="st-"], .stMarkdown, button, input, textarea {
+.stApp {
   font-family:'Plus Jakarta Sans','Noto Nastaliq Urdu',system-ui,sans-serif;
+  background:var(--paper); color:var(--ink);
 }
-.stApp { background:var(--paper); color:var(--ink); }
 .block-container { padding-top:1.25rem; padding-bottom:2rem; max-width:740px; }
 
 /* Hero banner */
